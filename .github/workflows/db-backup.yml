@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up SSH
         run: |
@@ -53,7 +53,7 @@ jobs:
           scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=no "${{ secrets.SSH_USERNAME }}@${{ secrets.SSH_HOST }}:$BACKUP_PATH" ./downloads/
 
       - name: Upload Artifact to GitHub (7-Day Retention)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: db-backup-${{ env.BACKUP_NAME }}
           path: ./downloads/${{ env.BACKUP_NAME }}

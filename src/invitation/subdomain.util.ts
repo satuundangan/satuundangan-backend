@@ -1,5 +1,5 @@
 // Subdomain validation + normalization for custom invitation subdomains
-// (e.g. namapasangan.satuundangan.id). Tier Eksklusif feature.
+// (e.g. namapasangan.satuundangan.id). Premium & Eksklusif feature.
 
 // Labels users cannot claim — system/app subdomains + abuse-prone words.
 export const RESERVED_SUBDOMAINS = new Set<string>([

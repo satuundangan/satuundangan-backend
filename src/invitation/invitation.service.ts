@@ -641,11 +641,11 @@ export class InvitationService implements OnModuleInit, OnModuleDestroy {
     return response;
   }
 
-  // Custom subdomain is a tier-Eksklusif feature. Reject other tiers.
+  // Custom subdomain follows PACKAGE_FEATURES (Premium & Eksklusif). Reject Basic.
   private assertSubdomainAllowed(pkg?: InvitationPackage): void {
-    if (pkg !== InvitationPackage.EKSKLUSIF) {
+    if (!this.featuresFor(pkg).subdomain) {
       throw new ForbiddenException(
-        'Subdomain custom hanya tersedia untuk paket Eksklusif',
+        'Subdomain custom hanya tersedia untuk paket Premium & Eksklusif',
       );
     }
   }

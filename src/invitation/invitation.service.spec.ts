@@ -456,6 +456,21 @@ describe('InvitationService', () => {
     });
   });
 
+  describe('Custom subdomain tier gating', () => {
+    const assertAllowed = (pkg?: InvitationPackage) =>
+      (service as any).assertSubdomainAllowed(pkg);
+
+    it('allows PREMIUM and EKSKLUSIF (matches PACKAGE_FEATURES.subdomain)', () => {
+      expect(() => assertAllowed(InvitationPackage.PREMIUM)).not.toThrow();
+      expect(() => assertAllowed(InvitationPackage.EKSKLUSIF)).not.toThrow();
+    });
+
+    it('rejects BASIC and a missing package with ForbiddenException', () => {
+      expect(() => assertAllowed(InvitationPackage.BASIC)).toThrow(ForbiddenException);
+      expect(() => assertAllowed(undefined)).toThrow(ForbiddenException);
+    });
+  });
+
   describe('PACKAGE_FEATURES & Branding (Watermark)', () => {
     it('enforces watermark: true on BASIC and watermark: false on PREMIUM & EKSKLUSIF', () => {
       expect(PACKAGE_FEATURES[InvitationPackage.BASIC].watermark).toBe(true);

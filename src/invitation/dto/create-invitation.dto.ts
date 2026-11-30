@@ -314,7 +314,7 @@ export class CreateInvitationDto {
   @ApiPropertyOptional({
     example: 'rina-budi',
     description:
-      'Custom subdomain (tier Eksklusif) → <value>.satuundangan.id. Dinormalisasi + dicek unik di server.',
+      'Custom subdomain (tier Premium & Eksklusif) → <value>.satuundangan.id. Dinormalisasi + dicek unik di server.',
   })
   @IsOptional()
   @IsString()

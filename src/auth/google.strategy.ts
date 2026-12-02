@@ -36,6 +36,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
 
     // Cari user di DB
     let user = await this.userRepo.findOne({ where: { email } });
+    const isNewUser = !user;
 
     if (!user) {
       user = this.userRepo.create({
@@ -57,6 +58,8 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     }
 
     this.logger.log(`Google user authenticated: ${email}`);
-    done(null, user);
+    // Passed as Passport auth info (req.authInfo) so the redirect can tell the
+    // frontend this was a sign-up, not a returning login.
+    done(null, user, { isNewUser });
   }
 }

@@ -179,7 +179,10 @@ export class AuthController {
 
   @Get('google/redirect')
   @UseGuards(AuthGuard('google'))
-  async googleAuthRedirect(@Req() req, @Res() res: Response) {
+  async googleAuthRedirect(
+    @Req() req: { user?: User; authInfo?: { isNewUser?: boolean } },
+    @Res() res: Response,
+  ) {
     const user = req.user as User;
 
     const frontendUrl = this.configService.get<string>('FRONTEND_URL');
@@ -190,6 +193,10 @@ export class AuthController {
 
     const token = this.jwtService.sign({ sub: user.id, email: user.email });
 
-    return res.redirect(`${frontendUrl}/auth/callback?token=${token}`);
+    // new=1 lets the frontend record a Google sign-up as a registration.
+    const isNewUser = req.authInfo?.isNewUser === true;
+    return res.redirect(
+      `${frontendUrl}/auth/callback?token=${token}${isNewUser ? '&new=1' : ''}`,
+    );
   }
 }

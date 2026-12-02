@@ -8,6 +8,7 @@ import { TurnstileService } from '../common/turnstile/turnstile.service';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { User } from '../user/user.entity';
 import { AdminSecurityService } from './admin-security.service';
+import { Response } from 'express';
 
 jest.mock('otplib', () => ({
   generateSecret: jest.fn(() => 'MOCKSECRET'),
@@ -19,7 +20,7 @@ describe('AuthController', () => {
   let controller: AuthController;
 
   const mockAuthService = {};
-  const mockJwtService = {};
+  const mockJwtService = { sign: jest.fn(() => 'jwt') };
   const mockConfigService = { get: jest.fn() };
   const mockUserService = {};
   const mockTurnstileService = { validateTurnstileToken: jest.fn() };
@@ -43,5 +44,30 @@ describe('AuthController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('googleAuthRedirect', () => {
+    const user = { id: 7, email: 'budi@example.com' } as User;
+    const redirectFor = async (authInfo?: { isNewUser?: boolean }) => {
+      mockConfigService.get.mockReturnValue('https://satuundangan.id');
+      const redirect = jest.fn<void, [string]>();
+      await controller.googleAuthRedirect({ user, authInfo }, {
+        redirect,
+      } as unknown as Response);
+      return redirect.mock.calls[0][0];
+    };
+
+    it('flags a first-time Google account with new=1', async () => {
+      expect(await redirectFor({ isNewUser: true })).toBe(
+        'https://satuundangan.id/auth/callback?token=jwt&new=1',
+      );
+    });
+
+    it('omits the flag for a returning Google account', async () => {
+      expect(await redirectFor({ isNewUser: false })).toBe(
+        'https://satuundangan.id/auth/callback?token=jwt',
+      );
+      expect(await redirectFor(undefined)).not.toContain('new=1');
+    });
   });
 });

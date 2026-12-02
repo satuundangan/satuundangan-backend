@@ -368,6 +368,7 @@ export class PaymentService {
 
     let result!: { orderId: string; updatedStatus: PaymentStatus | string };
     let promoIdToRelease: number | null = null;
+    let settledPaymentForMixpanel: Payment | null = null;
 
     await this.dataSource.transaction(async (manager) => {
       const paymentRepo = manager.getRepository(Payment);
@@ -476,6 +477,7 @@ export class PaymentService {
         this.logger.log(
           `Payment status updated orderId=${payment.orderId} previousStatus=${previousStatus} newStatus=${payment.status}`,
         );
+        settledPaymentForMixpanel = payment;
         result = { orderId: payment.orderId, updatedStatus: payment.status };
         return;
       }
@@ -506,7 +508,57 @@ export class PaymentService {
       );
     }
 
+    if (settledPaymentForMixpanel) {
+      void this.trackMixpanelPurchase(settledPaymentForMixpanel);
+    }
+
     return result;
+  }
+
+  private async trackMixpanelPurchase(payment: Payment): Promise<void> {
+    const token =
+      this.configService.get<string>('MIXPANEL_TOKEN') ||
+      (process.env.NODE_ENV === 'production'
+        ? '6930e65c99814590474a355354a87d03'
+        : '');
+    if (!token || !payment?.userId) return;
+
+    try {
+      const eventPayload = [
+        {
+          event: 'Payment - Completed',
+          properties: {
+            token,
+            distinct_id: String(payment.userId),
+            time: Math.floor(Date.now() / 1000),
+            $insert_id: `purchase-${payment.orderId}`,
+            transaction_id: payment.orderId,
+            invitation_id: payment.invitationId ?? undefined,
+            package: payment.package ?? undefined,
+            amount: Number(payment.amount) || 0,
+            currency: 'IDR',
+            payment_type: payment.paymentType || 'midtrans',
+            payment_status: payment.status,
+            source: 'midtrans_webhook',
+            is_free: false,
+            event_schema_version: '2',
+            environment: process.env.NODE_ENV === 'production' ? 'production' : 'development',
+          },
+        },
+      ];
+      await fetch('https://api.mixpanel.com/track', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/plain',
+        },
+        body: JSON.stringify(eventPayload),
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Mixpanel webhook track skipped orderId=${payment.orderId}: ${(err as Error)?.message || 'unknown'}`,
+      );
+    }
   }
 
   async createAiCreditTransaction(packageId: string, user: User) {

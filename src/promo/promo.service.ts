@@ -85,7 +85,8 @@ export class PromoService {
       );
       return {
         valid: false,
-        message: 'Kode promo tidak valid atau sudah tidak berlaku',
+        message:
+          'Kode promo tidak valid atau tidak ditemukan. Periksa kembali penulisan kode Anda.',
       };
     }
 
@@ -95,7 +96,7 @@ export class PromoService {
       );
       return {
         valid: false,
-        message: 'Kode promo tidak valid atau sudah tidak berlaku',
+        message: 'Kode promo sedang tidak aktif.',
       };
     }
 
@@ -106,7 +107,7 @@ export class PromoService {
       );
       return {
         valid: false,
-        message: 'Kode promo tidak valid atau sudah tidak berlaku',
+        message: 'Periode kode promo ini belum dimulai.',
       };
     }
     if (promo.validUntil && now > promo.validUntil) {
@@ -115,7 +116,7 @@ export class PromoService {
       );
       return {
         valid: false,
-        message: 'Kode promo tidak valid atau sudah tidak berlaku',
+        message: 'Kode promo sudah berakhir masa berlakunya.',
       };
     }
 
@@ -125,7 +126,7 @@ export class PromoService {
       );
       return {
         valid: false,
-        message: 'Kode promo tidak valid atau sudah tidak berlaku',
+        message: 'Kuota kode promo sudah habis.',
       };
     }
 

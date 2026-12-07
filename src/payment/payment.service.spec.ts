@@ -324,6 +324,52 @@ describe('PaymentService', () => {
       expect(mockCreateTransaction).not.toHaveBeenCalled();
       expect(result).toMatchObject({ is_free: true, amount: 0 });
     });
+
+    it('should supersede an existing pending payment and release its promo when user switches package or promo', async () => {
+      const invitationId = 10;
+      const mockUser = { id: 1, name: 'Test User', email: 'test@example.com' };
+      const mockInvitation = {
+        id: invitationId,
+        title: 'Wedding',
+        user: mockUser,
+      };
+      const stalePending = {
+        id: 55,
+        orderId: 'INV-10-OLD',
+        status: PaymentStatus.PENDING,
+        package: InvitationPackage.BASIC,
+        promoCodeId: 7,
+        amount: 40000,
+        snapToken: 'old-token',
+        createdAt: new Date(),
+      };
+
+      mockInvitationRepo.findOne.mockResolvedValue(mockInvitation);
+      mockPaymentRepo.findOne.mockResolvedValue(stalePending);
+      mockPromoService.release.mockResolvedValue(undefined);
+      mockCreateTransaction.mockResolvedValue({
+        token: 'premium-snap-token',
+        redirect_url: 'https://app.sandbox.midtrans.com/snap/v2/vtweb/premium',
+      });
+      mockPaymentRepo.create.mockReturnValue({ id: 56 });
+      mockPaymentRepo.save.mockResolvedValue({ id: 56 });
+
+      const result = await service.createTransaction(
+        invitationId,
+        mockUser as any,
+        InvitationPackage.PREMIUM,
+      );
+
+      expect(stalePending.status).toBe(PaymentStatus.EXPIRED);
+      expect(mockPromoService.release).toHaveBeenCalledWith(7);
+      expect(mockCreateTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transaction_details: expect.objectContaining({ gross_amount: 79000 }),
+        }),
+      );
+      expect(result.token).toBe('premium-snap-token');
+      expect((result as any).resumed).toBeUndefined();
+    });
   });
 
   describe('handleMidtransNotification', () => {

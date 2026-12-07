@@ -112,40 +112,6 @@ export class PaymentService {
       promoCode = undefined;
     }
 
-    const existingPendingPayment = await this.paymentRepo.findOne({
-      where: {
-        invitationId: invitation.id,
-        status: PaymentStatus.PENDING,
-      },
-      order: { createdAt: 'DESC' },
-    });
-
-    const pendingPriceMismatch =
-      isAdminTest &&
-      Number(existingPendingPayment?.amount) !== ADMIN_TEST_PRICE;
-
-    const twentyThreeHoursAgo = new Date(Date.now() - 23 * 60 * 60 * 1000);
-    const isTokenValid =
-      existingPendingPayment &&
-      existingPendingPayment.createdAt > twentyThreeHoursAgo;
-
-    if (
-      !pendingPriceMismatch &&
-      isTokenValid &&
-      (existingPendingPayment.snapToken || existingPendingPayment.redirectUrl)
-    ) {
-      this.logger.log(
-        `Resuming pending payment orderId=${existingPendingPayment.orderId} invitationId=${invitation.id}`,
-      );
-      return {
-        token: existingPendingPayment.snapToken,
-        redirect_url: existingPendingPayment.redirectUrl,
-        order_id: existingPendingPayment.orderId,
-        is_free: false,
-        resumed: true,
-      };
-    }
-
     // Price comes from the chosen package tier, not the template.
     let grossAmount = isAdminTest ? ADMIN_TEST_PRICE : PACKAGE_PRICES[pkg];
     if (isAdminTest) {
@@ -175,6 +141,58 @@ export class PaymentService {
       grossAmount = promoResult.finalPrice!;
       this.logger.log(
         `Promo applied invitationId=${invitationId} promoId=${appliedPromo.id} discount=${discountAmount} finalAmount=${grossAmount}`,
+      );
+    }
+
+    const existingPendingPayment = await this.paymentRepo.findOne({
+      where: {
+        invitationId: invitation.id,
+        status: PaymentStatus.PENDING,
+      },
+      order: { createdAt: 'DESC' },
+    });
+
+    const twentyThreeHoursAgo = new Date(Date.now() - 23 * 60 * 60 * 1000);
+    const isTokenValid =
+      existingPendingPayment &&
+      existingPendingPayment.createdAt > twentyThreeHoursAgo;
+
+    const pendingMatchesRequest =
+      existingPendingPayment &&
+      (!existingPendingPayment.package ||
+        existingPendingPayment.package === pkg) &&
+      (existingPendingPayment.promoCodeId ?? null) ===
+        (appliedPromo?.id ?? null) &&
+      (existingPendingPayment.amount == null ||
+        Number(existingPendingPayment.amount) === Math.round(grossAmount));
+
+    if (
+      isTokenValid &&
+      pendingMatchesRequest &&
+      (existingPendingPayment.snapToken || existingPendingPayment.redirectUrl)
+    ) {
+      this.logger.log(
+        `Resuming pending payment orderId=${existingPendingPayment.orderId} invitationId=${invitation.id}`,
+      );
+      return {
+        token: existingPendingPayment.snapToken,
+        redirect_url: existingPendingPayment.redirectUrl,
+        order_id: existingPendingPayment.orderId,
+        is_free: false,
+        resumed: true,
+      };
+    }
+
+    // If the user switched package tier or changed/applied a promo after
+    // dismissing Snap, supersede the stale pending row and release its promo.
+    if (isTokenValid && existingPendingPayment && !pendingMatchesRequest) {
+      existingPendingPayment.status = PaymentStatus.EXPIRED;
+      await this.paymentRepo.save(existingPendingPayment);
+      if (existingPendingPayment.promoCodeId) {
+        await this.promoService.release(existingPendingPayment.promoCodeId);
+      }
+      this.logger.log(
+        `Superseded pending payment orderId=${existingPendingPayment.orderId} due to package/promo change`,
       );
     }
 

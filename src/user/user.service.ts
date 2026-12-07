@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from './user.entity';
@@ -12,7 +16,7 @@ export class UserService {
     private readonly userRepo: Repository<User>,
   ) {}
 
-  async findById(userId: number): Promise<User> {
+  async findById(userId: number): Promise<User & { hasPassword?: boolean }> {
     const user = await this.userRepo.findOne({
       where: { id: userId },
       select: [
@@ -21,6 +25,7 @@ export class UserService {
         'email',
         'emailVerifiedAt',
         'provider',
+        'password',
         'isAdmin',
         'avatar',
         'isApproved',
@@ -33,20 +38,40 @@ export class UserService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    return user;
+    const { password, ...safeUser } = user;
+    return {
+      ...safeUser,
+      hasPassword: Boolean(password),
+    } as User & { hasPassword: boolean };
   }
 
-  async update(userId: number, dto: UpdateUserDto): Promise<User> {
+  async update(
+    userId: number,
+    dto: UpdateUserDto,
+  ): Promise<User & { hasPassword?: boolean }> {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
     }
 
-    if (dto.password) {
-      dto.password = await bcrypt.hash(dto.password, 10);
+    const { currentPassword, password, ...rest } = dto;
+    const updates: Partial<User> = { ...rest };
+
+    if (password) {
+      if (user.password) {
+        if (!currentPassword) {
+          throw new BadRequestException('Masukkan kata sandi lama Anda.');
+        }
+        const matches = await bcrypt.compare(currentPassword, user.password);
+        if (!matches) {
+          throw new BadRequestException('Kata sandi lama tidak sesuai.');
+        }
+      }
+      updates.password = await bcrypt.hash(password, 10);
     }
 
-    Object.assign(user, dto);
-    return await this.userRepo.save(user);
+    Object.assign(user, updates);
+    await this.userRepo.save(user);
+    return this.findById(userId);
   }
 }

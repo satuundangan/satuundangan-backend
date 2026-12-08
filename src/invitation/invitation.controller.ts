@@ -134,8 +134,13 @@ export class InvitationController {
   @ApiTags('Invitation')
   @ApiOperation({ summary: 'Resolve a published invitation by subdomain' })
   @Header('Cache-Control', 'public, max-age=15, stale-while-revalidate=120')
-  findBySubdomain(@Param('subdomain') subdomain: string) {
-    return this.invitationService.findBySubdomain(subdomain);
+  findBySubdomain(
+    @Param('subdomain') subdomain: string,
+    @Query('guest') guestSlug?: string,
+  ) {
+    return guestSlug
+      ? this.invitationService.findBySubdomain(subdomain, guestSlug)
+      : this.invitationService.findBySubdomain(subdomain);
   }
 
   @Get('slug/:invitationSlug/guest/:guestSlug')

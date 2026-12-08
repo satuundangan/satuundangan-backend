@@ -37,10 +37,12 @@ async function bootstrap() {
       'https://satuundangan.id',
       'https://www.satuundangan.id',
       'https://api.satuundangan.id',
+      /^https:\/\/[a-z0-9-]+\.satuundangan\.id$/,
       'http://localhost:5173', // untuk development
       'http://127.0.0.1:5173', // untuk development IPv4
       'http://[::1]:5173', // untuk development IPv6
       'http://localhost:5174', // untuk testing API langsung
+      /^http:\/\/[a-z0-9-]+\.localhost:5173$/, // untuk testing custom subdomain lokal
     ],
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     allowedHeaders: ['Content-Type', 'Authorization'],

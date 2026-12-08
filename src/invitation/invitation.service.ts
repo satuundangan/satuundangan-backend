@@ -706,17 +706,23 @@ export class InvitationService implements OnModuleInit, OnModuleDestroy {
   }
 
   // Public resolve by subdomain (parsed from Host header by frontend/edge).
-  // Mirrors findBySlug: published-only, logs a view.
-  async findBySubdomain(input: string): Promise<any> {
+  // Mirrors findBySlug / findWithGuest: published-only, logs a view.
+  async findBySubdomain(input: string, guestSlug?: string): Promise<any> {
     const normalized = normalizeSubdomain(input);
+    const cleanGuestSlug = guestSlug?.trim();
     const cacheKey = `subdomain:${normalized}`;
-    const cached = this.getFromPublicCache(cacheKey);
-    if (cached) {
-      void this.logActivity(cached.invitation, null, ActivityAction.VIEW);
-      return cached.response;
+
+    if (!cleanGuestSlug) {
+      const cached = this.getFromPublicCache(cacheKey);
+      if (cached) {
+        void this.logActivity(cached.invitation, null, ActivityAction.VIEW);
+        return cached.response;
+      }
     }
 
-    this.logger.log(`Public invitation requested subdomain=${normalized}`);
+    this.logger.log(
+      `Public invitation requested subdomain=${normalized}${cleanGuestSlug ? ` guest=${cleanGuestSlug}` : ''}`,
+    );
 
     const invitation = await this.invitationRepo.findOne({
       where: { subdomain: normalized },
@@ -732,6 +738,43 @@ export class InvitationService implements OnModuleInit, OnModuleDestroy {
         `Public invitation blocked unpublished subdomain=${normalized} invitationId=${invitation.id}`,
       );
       throw new ForbiddenException('Undangan belum dipublikasikan');
+    }
+
+    if (cleanGuestSlug) {
+      const guest = await this.guestRepo.findOne({
+        where: [
+          { accessToken: cleanGuestSlug, invitation: { id: invitation.id } },
+          ...(invitation.isGuestPublic
+            ? [{ slug: cleanGuestSlug, invitation: { id: invitation.id } }]
+            : []),
+        ],
+      });
+      if (!guest) throw new NotFoundException('Guest not found');
+
+      const needsUpdate = !guest.firstVisitAt;
+      guest.visitCount = (guest.visitCount || 0) + 1;
+      if (!guest.firstVisitAt) {
+        guest.firstVisitAt = new Date();
+      }
+      if (!guest.accessToken) {
+        guest.accessToken = randomBytes(24).toString('base64url');
+      }
+      await this.guestRepo.save(guest);
+
+      void this.logActivity(invitation, guest.name, ActivityAction.VIEW);
+
+      return {
+        invitation: this.buildInvitationResponse(invitation),
+        guest: {
+          id: guest.id,
+          name: guest.name,
+          slug: guest.slug,
+          accessToken: guest.accessToken,
+          group: guest.group,
+          degree: guest.degree,
+        },
+        tracked: { updatedFirstVisit: needsUpdate },
+      };
     }
 
     if (!invitation.isGuestPublic) {

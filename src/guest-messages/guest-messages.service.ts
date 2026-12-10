@@ -2,15 +2,21 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
+import { randomBytes } from 'crypto';
+import { slugify } from 'transliteration';
 import { GuestMessage } from './guest-message.entity';
 import { CreateGuestMessageDto } from './dto/create-guest-message.dto';
 import { Invitation } from '../invitation/invitation.entity';
 import { Guest } from '../dashboard-user/guest/guest.entity';
 import * as xss from 'xss';
+
+/** Guest group for RSVPs that arrived through the public (non-personal) link. */
+export const PUBLIC_RSVP_GUEST_GROUP = 'RSVP Umum';
 
 export interface AdminGuestMessagesQuery {
   invitationId?: number;
@@ -22,6 +28,8 @@ export interface AdminGuestMessagesQuery {
 
 @Injectable()
 export class GuestMessagesService {
+  private readonly logger = new Logger(GuestMessagesService.name);
+
   constructor(
     @InjectRepository(GuestMessage)
     private readonly guestMessageRepo: Repository<GuestMessage>,
@@ -84,9 +92,27 @@ export class GuestMessagesService {
 
     const rawSong = typeof dto.songRequest === 'string' ? dto.songRequest.trim() : '';
     const songRequest = rawSong ? xss.filterXSS(rawSong).slice(0, 180) : null;
+    const guestName = xss.filterXSS(dto.guestName);
+
+    // RSVP from the public link (no personal token): put it in the guest list too,
+    // so the owner sees it there. A failure here must never block the RSVP itself.
+    let guestSynced = false;
+    if (!guest && !dto.guestId && !dto.guestSlug) {
+      try {
+        guest = await this.findOrCreatePublicGuest(invitation, guestName, dto);
+        guestSynced = true;
+      } catch (err) {
+        this.logger.warn(
+          `Public RSVP could not be added to the guest list (invitation ${invitation.id}): ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+        guest = null;
+      }
+    }
 
     const guestMessage = this.guestMessageRepo.create({
-      guestName: xss.filterXSS(dto.guestName),
+      guestName,
       message: xss.filterXSS(dto.message),
       rsvpStatus: dto.rsvpStatus,
       totalGuests: dto.totalGuests,
@@ -98,14 +124,60 @@ export class GuestMessagesService {
 
     const saved = await this.guestMessageRepo.save(guestMessage);
 
-    // sync RSVP status on guest if linked
-    if (guest) {
+    // sync RSVP status on guest if linked (already done for auto-created/matched public guests)
+    if (guest && !guestSynced) {
       guest.rsvpStatus = dto.rsvpStatus;
       guest.pax = dto.rsvpStatus === 'hadir' ? dto.totalGuests : 0;
       await this.guestRepo.save(guest);
     }
 
     return saved;
+  }
+
+  /**
+   * Public-link RSVP -> guest list. Reuses a guest with the same name (case-insensitive,
+   * whitespace-normalised) within the invitation; otherwise creates one. The latest RSVP wins.
+   */
+  private async findOrCreatePublicGuest(
+    invitation: Invitation,
+    guestName: string,
+    dto: CreateGuestMessageDto,
+  ): Promise<Guest> {
+    const name = guestName.replace(/\s+/g, ' ').trim().slice(0, 255);
+    if (!name) throw new Error('empty guest name');
+
+    const rsvpStatus = dto.rsvpStatus;
+    const pax = dto.rsvpStatus === 'hadir' ? dto.totalGuests : 0;
+
+    const existing = await this.guestRepo.findOne({
+      where: { name, invitation: { id: invitation.id } },
+    });
+    if (existing) {
+      existing.rsvpStatus = rsvpStatus;
+      existing.pax = pax;
+      return this.guestRepo.save(existing);
+    }
+
+    const baseSlug = slugify(name.toLowerCase()) || 'tamu';
+    let slug = baseSlug;
+    for (let counter = 1; counter < 1000; counter++) {
+      const taken = await this.guestRepo.findOne({
+        where: { slug, invitation: { id: invitation.id } },
+      });
+      if (!taken) break;
+      slug = `${baseSlug}-${counter}`;
+    }
+
+    const created = this.guestRepo.create({
+      name,
+      slug,
+      accessToken: randomBytes(24).toString('base64url'),
+      group: PUBLIC_RSVP_GUEST_GROUP,
+      rsvpStatus,
+      pax,
+      invitation,
+    });
+    return this.guestRepo.save(created);
   }
 
   async findByInvitationId(invitationId: number): Promise<GuestMessage[]> {

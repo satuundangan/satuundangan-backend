@@ -1,5 +1,8 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { GuestMessagesService } from './guest-messages.service';
+import {
+  GuestMessagesService,
+  PUBLIC_RSVP_GUEST_GROUP,
+} from './guest-messages.service';
 
 describe('GuestMessagesService personal RSVP', () => {
   const invitation = { id: 10, isPublished: true };
@@ -12,7 +15,7 @@ describe('GuestMessagesService personal RSVP', () => {
   };
 
   const invitationRepo = { findOne: jest.fn() };
-  const guestRepo = { findOne: jest.fn(), save: jest.fn() };
+  const guestRepo = { findOne: jest.fn(), save: jest.fn(), create: jest.fn() };
   const guestMessageRepo = { create: jest.fn(), save: jest.fn() };
 
   const service = new GuestMessagesService(
@@ -22,9 +25,11 @@ describe('GuestMessagesService personal RSVP', () => {
   );
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
     invitationRepo.findOne.mockResolvedValue(invitation);
     guestRepo.findOne.mockResolvedValue({ ...guest });
+    guestRepo.create.mockImplementation((value: unknown) => ({ ...(value as object) }));
+    guestRepo.save.mockImplementation((value: unknown) => Promise.resolve(value));
     guestMessageRepo.create.mockImplementation((value: unknown) => value);
     guestMessageRepo.save.mockImplementation((value: unknown) => Promise.resolve(value));
   });
@@ -65,20 +70,104 @@ describe('GuestMessagesService personal RSVP', () => {
     );
   });
 
-  it('keeps a public RSVP unlinked to the guest list', async () => {
-    await service.create({
+  describe('public-link RSVP (no personal token)', () => {
+    const publicDto = {
       invitationId: 10,
-      guestName: 'Tamu Publik',
+      guestName: 'Tamu  Publik',
       message: 'Selamat!',
       rsvpStatus: 'hadir',
-      totalGuests: 1,
+      totalGuests: 3,
+    };
+
+    it('creates a guest in the guest list and links the message to it', async () => {
+      guestRepo.findOne.mockResolvedValue(null); // no name match, slug free
+
+      await service.create(publicDto);
+
+      expect(guestRepo.findOne).toHaveBeenNthCalledWith(1, {
+        where: { name: 'Tamu Publik', invitation: { id: 10 } },
+      });
+      expect(guestRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Tamu Publik',
+          slug: 'tamu-publik',
+          group: PUBLIC_RSVP_GUEST_GROUP,
+          rsvpStatus: 'hadir',
+          pax: 3,
+          invitation,
+          accessToken: expect.any(String),
+        }),
+      );
+      expect(guestRepo.save).toHaveBeenCalledTimes(1);
+      expect(guestMessageRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          guest: expect.objectContaining({ name: 'Tamu Publik' }),
+        }),
+      );
     });
 
-    expect(guestRepo.findOne).not.toHaveBeenCalled();
-    expect(guestRepo.save).not.toHaveBeenCalled();
-    expect(guestMessageRepo.create).toHaveBeenCalledWith(
-      expect.objectContaining({ guest: null }),
-    );
+    it('reuses an existing guest with the same name and updates RSVP and pax', async () => {
+      const existing = { id: 30, name: 'Tamu Publik', rsvpStatus: 'belum', pax: 1 };
+      guestRepo.findOne.mockResolvedValue(existing);
+
+      await service.create(publicDto);
+
+      expect(guestRepo.create).not.toHaveBeenCalled();
+      expect(guestRepo.save).toHaveBeenCalledTimes(1);
+      expect(guestRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 30, rsvpStatus: 'hadir', pax: 3 }),
+      );
+      expect(guestMessageRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ guest: expect.objectContaining({ id: 30 }) }),
+      );
+    });
+
+    it('stores a non-attending public RSVP with zero pax', async () => {
+      guestRepo.findOne.mockResolvedValue(null);
+
+      await service.create({ ...publicDto, rsvpStatus: 'tidak', totalGuests: 0 });
+
+      expect(guestRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ rsvpStatus: 'tidak', pax: 0 }),
+      );
+    });
+
+    it('picks a unique slug when the base slug is already taken', async () => {
+      guestRepo.findOne
+        .mockResolvedValueOnce(null) // no name match
+        .mockResolvedValueOnce({ id: 31, slug: 'tamu-publik' }) // base slug taken
+        .mockResolvedValueOnce(null); // tamu-publik-1 free
+
+      await service.create(publicDto);
+
+      expect(guestRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: 'tamu-publik-1' }),
+      );
+    });
+
+    it('still saves the RSVP (unlinked) when the guest list sync fails', async () => {
+      guestRepo.findOne.mockResolvedValue(null);
+      guestRepo.save.mockRejectedValueOnce(new Error('db down'));
+
+      await expect(service.create(publicDto)).resolves.toBeDefined();
+
+      expect(guestMessageRepo.save).toHaveBeenCalledTimes(1);
+      expect(guestMessageRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ guest: null }),
+      );
+    });
+
+    it('does not auto-create a guest when a personal token was supplied but is unknown', async () => {
+      guestRepo.findOne.mockResolvedValue(null);
+
+      await service.create({ ...publicDto, guestSlug: 'stale-token' });
+
+      expect(guestRepo.create).not.toHaveBeenCalled();
+      expect(guestRepo.save).not.toHaveBeenCalled();
+      expect(guestMessageRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ guest: null }),
+      );
+    });
   });
 
   it('throws ForbiddenException when invitation is not published (draft status)', async () => {

@@ -1,0 +1,13 @@
+# Cloudflare Worker `subdomain-proxy` (account Undangdongofficial, zone satuundangan.id).
+# Values mirror the live dashboard config as read on 2026-12-12 (Settings -> Runtime:
+# compatibility date 2026-12-08, no flags, no variables, no bindings, no cron triggers).
+# account_id is intentionally not set: wrangler takes it from the logged-in account /
+# CLOUDFLARE_ACCOUNT_ID.
+name = "subdomain-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+routes = [
+  { pattern = "*.satuundangan.id/*", zone_name = "satuundangan.id" },
+]

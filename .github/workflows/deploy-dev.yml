@@ -76,6 +76,11 @@ jobs:
                   -H "Content-Type: application/json" \
                   -d '{"url":"https://api-dev.satuundangan.id/telegram/webhook"}' || true
               fi
+              if grep -q "^TELEGRAM_CHAT_IDS=" .env.dev; then
+                sed -i "s|-5423429107|-1005928165170|g" .env.dev
+              else
+                echo -e "\nTELEGRAM_CHAT_IDS=-1005928165170" >> .env.dev
+              fi
             fi
             SERVICE=backend-dev
             CONTAINER=satu-undangan-api-dev

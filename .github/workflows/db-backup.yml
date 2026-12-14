@@ -63,7 +63,7 @@ jobs:
         if: always()
         run: |
           TG_TOKEN="${{ secrets.TELEGRAM_BOT_TOKEN }}"
-          CHAT_ID="-5423429107"
+          CHAT_ID="-1005928165170"
           JOB_STATUS="${{ job.status }}"
 
           if [ "$JOB_STATUS" = "success" ]; then

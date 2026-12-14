@@ -89,6 +89,12 @@ jobs:
                   -H "Content-Type: application/json" \
                   -d '{"url":"https://api.satuundangan.id/telegram/webhook"}' || true
               fi
+              # Migrate legacy group ID (-5423429107) -> supergroup (-1005928165170) or seed TELEGRAM_CHAT_IDS
+              if grep -q "^TELEGRAM_CHAT_IDS=" .env; then
+                sed -i "s|-5423429107|-1005928165170|g" .env
+              else
+                echo -e "\nTELEGRAM_CHAT_IDS=-1005928165170" >> .env
+              fi
             fi
             IMAGE=ghcr.io/satuundangan/satuundangan-backend   # must match docker-compose.yml (lowercase)
             SERVICE=backend-api
